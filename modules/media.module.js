@@ -2,7 +2,6 @@
 import { APP_CONFIG } from '../config/app.config.js';
 import { uploadFileToStorage } from './db.module.js';
 
-// 內建精選免費藝廊質感封面圖庫（Unsplash 無版權高質感攝影）
 export const CURATED_GALLERY_IMAGES = [
   {
     label: '當代建築光影',
@@ -30,23 +29,100 @@ export const CURATED_GALLERY_IMAGES = [
   }
 ];
 
-export async function uploadImage(file) {
-  // 若有填寫免費 ImgBB API Key，優先上傳至 ImgBB
-  if (APP_CONFIG.IMGBB_API_KEY && APP_CONFIG.IMGBB_API_KEY.trim()) {
-    const formData = new FormData();
-    formData.append('image', file);
-    const res = await fetch(`https://api.imgbb.com/1/upload?key=${encodeURIComponent(APP_CONFIG.IMGBB_API_KEY.trim())}`, {
-      method: 'POST',
-      body: formData
-    });
-    const json = await res.json();
-    if (json?.success && json?.data?.url) {
-      return json.data.url;
-    }
-    throw new Error('ImgBB 圖片上傳失敗');
+function loadImageElement(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = (err) => {
+      URL.revokeObjectURL(url);
+      reject(err);
+    };
+    img.src = url;
+  });
+}
+
+export async function compressImageIfNeeded(
+  file,
+  { maxWidth = 1600, maxHeight = 1600, quality = 0.82, maxBytes = 800 * 1024 } = {}
+) {
+  // 非圖片或 GIF 動圖直接回傳原檔
+  if (!file.type.startsWith('image/') || file.type === 'image/gif') {
+    return { file, resized: false, originalSize: file.size, finalSize: file.size };
   }
 
-  // 未填寫 ImgBB Key 時自動無縫退回 Supabase Storage
-  const { publicUrl } = await uploadFileToStorage(file, 'images');
-  return publicUrl;
+  const img = await loadImageElement(file);
+  const needsResize = img.width > maxWidth || img.height > maxHeight || file.size > maxBytes;
+  if (!needsResize) {
+    return { file, resized: false, originalSize: file.size, finalSize: file.size };
+  }
+
+  const ratio = Math.min(maxWidth / img.width, maxHeight / img.height, 1);
+  const targetW = Math.round(img.width * ratio);
+  const targetH = Math.round(img.height * ratio);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0, targetW, targetH);
+
+  const outputType = file.type === 'image/png' ? 'image/webp' : 'image/jpeg';
+  const ext = outputType === 'image/webp' ? 'webp' : 'jpg';
+
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, outputType, quality));
+  if (!blob || blob.size >= file.size) {
+    return { file, resized: false, originalSize: file.size, finalSize: file.size };
+  }
+
+  const baseName = file.name.replace(/\.[^.]+$/, '');
+  const compressedFile = new File([blob], `${baseName}.${ext}`, { type: outputType });
+
+  return {
+    file: compressedFile,
+    resized: true,
+    originalSize: file.size,
+    finalSize: compressedFile.size,
+    dimensions: `${targetW}×${targetH}`
+  };
+}
+
+export async function uploadImageWithInfo(file, options = {}) {
+  const result = await compressImageIfNeeded(file, options);
+  const targetFile = result.file;
+  let url = '';
+
+  if (APP_CONFIG.IMGBB_API_KEY && APP_CONFIG.IMGBB_API_KEY.trim()) {
+    const formData = new FormData();
+    formData.append('image', targetFile);
+    const res = await fetch(
+      `https://api.imgbb.com/1/upload?key=${encodeURIComponent(APP_CONFIG.IMGBB_API_KEY.trim())}`,
+      { method: 'POST', body: formData }
+    );
+    const json = await res.json();
+    if (json?.success && json?.data?.url) {
+      url = json.data.url;
+    } else {
+      throw new Error('ImgBB 圖片上傳失敗');
+    }
+  } else {
+    const { publicUrl } = await uploadFileToStorage(targetFile, 'images');
+    url = publicUrl;
+  }
+
+  return {
+    url,
+    resized: result.resized,
+    originalKB: Math.round(result.originalSize / 1024),
+    finalKB: Math.round(result.finalSize / 1024),
+    dimensions: result.dimensions || ''
+  };
+}
+
+export async function uploadImage(file) {
+  const { url } = await uploadImageWithInfo(file);
+  return url;
 }
