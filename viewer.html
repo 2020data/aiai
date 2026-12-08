@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
   <title>典藏閱讀 — 人工智慧與演講紀錄典藏館</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
@@ -77,6 +78,12 @@
             </h1>
 
             ${
+              post.summary
+                ? `<div class="mt-4 p-4 bg-[#F6F4EF] border-l-2 border-[#18181B] text-sm text-zinc-700 leading-relaxed whitespace-pre-line">${escapeHTML(post.summary)}</div>`
+                : ''
+            }
+
+            ${
               post.creator_name
                 ? `<p class="text-sm text-zinc-600 mt-3">創作者 / 編輯者：<strong>${escapeHTML(post.creator_name)}</strong></p>`
                 : ''
@@ -88,7 +95,8 @@
               isOwner
                 ? `
                 <div class="mt-5 pt-4 hairline-t flex flex-wrap items-center gap-2">
-                  <button id="btn-toggle-cat" type="button" class="editorial-btn-outline !text-xs">${icon('edit')} 修改分類</button>
+                  <a href="./upload.html?id=${encodeURIComponent(post.id)}" class="editorial-btn !text-xs no-underline">${icon('edit')} 編輯文章</a>
+                  <button id="btn-toggle-cat" type="button" class="editorial-btn-outline !text-xs">${icon('tag')} 快速改分類</button>
                   <button id="btn-delete-post" type="button" class="editorial-btn-outline !text-xs text-red-800 border-red-300 hover:border-red-700">${icon('trash')} 刪除文章</button>
                 </div>
                 <div id="cat-editor-panel" class="hidden mt-3 p-4 bg-[#F6F4EF] border border-[#D8D3C8] space-y-3">
