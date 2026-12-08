@@ -3,8 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>新增典藏稿件 — 人工智慧與演講紀錄典藏館</title>
+  <link rel="icon" href="data:," />
+  <title>新增 / 編輯典藏稿件 — 人工智慧與演講紀錄典藏館</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
   <link rel="stylesheet" href="./styles/editorial.css" />
 </head>
 <body>
@@ -12,9 +17,19 @@
 
   <main class="max-w-4xl mx-auto px-4 sm:px-6 py-10">
     <div class="hairline-box p-6 sm:p-8">
-      <div class="pb-4 mb-6 hairline-b">
-        <p class="font-mono-index text-xs uppercase tracking-widest text-zinc-500">NEW ENTRY</p>
-        <h1 class="font-serif-editorial text-3xl font-semibold mt-0.5">新增典藏文章與檔案</h1>
+      <div class="pb-4 mb-6 hairline-b flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p id="page-kicker" class="font-mono-index text-xs uppercase tracking-widest text-zinc-500">NEW ENTRY</p>
+          <h1 id="page-heading" class="font-serif-editorial text-3xl font-semibold mt-0.5">新增典藏文章與檔案</h1>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" id="btn-save-draft" class="editorial-btn-outline !py-1.5 !px-3 !text-xs">
+            暫存草稿
+          </button>
+          <button type="button" id="btn-restore-draft" class="editorial-btn-outline !py-1.5 !px-3 !text-xs hidden">
+            載入暫存草稿
+          </button>
+        </div>
       </div>
 
       <form id="upload-form" class="space-y-5">
@@ -22,6 +37,20 @@
           <div class="md:col-span-2">
             <label class="block text-xs font-medium mb-1">標題 *</label>
             <input type="text" id="title" required class="editorial-input" placeholder="例如：2026 生成式 AI 演講紀實" />
+          </div>
+
+          <!-- 新增：摘要 / 描述對話框 -->
+          <div class="md:col-span-2">
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-xs font-medium">摘要 / 描述（選填，可貼上演講簡介或重點導讀）</label>
+              <span id="summary-count" class="font-mono-index text-[11px] text-zinc-400">0 字</span>
+            </div>
+            <textarea
+              id="summary"
+              rows="3"
+              class="editorial-input text-sm"
+              placeholder="貼上這篇典藏的簡短摘要、背景說明或 AI 產生的重點導讀..."
+            ></textarea>
           </div>
 
           <div>
@@ -56,9 +85,12 @@
           </div>
         </div>
 
-        <!-- 封面圖片設定 -->
+        <!-- 封面圖片設定（自動縮圖） -->
         <div class="p-4 bg-[#F6F4EF] border border-[#D8D3C8] space-y-3">
-          <div class="text-xs font-semibold">封面圖片（貼上免費外部連結 / 上傳照片 / 免費藝廊圖庫）</div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-semibold">封面圖片（貼上外部連結 / 上傳自動縮圖 / 免費藝廊圖庫）</span>
+            <span class="font-mono-index text-[10px] text-zinc-500">超過 1600px 或 800KB 將自動縮小</span>
+          </div>
           <div class="flex flex-wrap gap-2">
             <input type="url" id="cover_image_url" class="editorial-input flex-1" placeholder="https://..." />
             <label class="editorial-btn-outline cursor-pointer !text-xs">
@@ -66,31 +98,62 @@
               <input type="file" id="cover_file_input" accept="image/*" class="hidden" />
             </label>
           </div>
+          <img id="cover-preview" alt="封面預覽" class="hidden w-full max-h-48 object-cover border border-[#D8D3C8]" />
           <div class="flex flex-wrap gap-2 pt-1" id="curated-gallery-bar"></div>
         </div>
 
         <!-- 附加檔案上傳（PDF / DOCX / PPTX） -->
-        <div id="file-upload-wrap" class="p-4 bg-[#F6F4EF] border border-[#D8D3C8] hidden">
-          <label class="block text-xs font-semibold mb-1.5">上傳對應檔案（.pdf / .docx / .pptx）</label>
+        <div id="file-upload-wrap" class="p-4 bg-[#F6F4EF] border border-[#D8D3C8] hidden space-y-2">
+          <label class="block text-xs font-semibold">上傳對應檔案（.pdf / .docx / .pptx）</label>
+          <p id="existing-file-hint" class="hidden text-xs text-zinc-600"></p>
           <input type="file" id="doc_file_input" accept=".pdf,.docx,.pptx" class="text-xs" />
         </div>
 
-        <!-- 內文輸入與插入內文圖 -->
-        <div>
-          <div class="flex items-center justify-between mb-1">
-            <label class="text-xs font-medium">內文（Markdown + LaTeX `$...$` / `$$...$$`，附件模式可當摘要）</label>
-            <label class="editorial-btn-outline !py-1 !px-2.5 !text-xs cursor-pointer">
-              插入內文圖片
+        <!-- 內文輸入：支援 Markdown / LaTeX / AI 生成複製貼上與即時預覽 -->
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="text-xs font-medium">內文（支援 Markdown、LaTeX 公式與 AI 生成內容貼上）</label>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" id="btn-tab-edit" class="editorial-btn !py-1 !px-2.5 !text-xs">編輯原始碼</button>
+              <button type="button" id="btn-tab-preview" class="editorial-btn-outline !py-1 !px-2.5 !text-xs">即時預覽</button>
+            </div>
+          </div>
+
+          <!-- AI / Markdown / LaTeX 快捷工具列 -->
+          <div class="p-2.5 bg-[#F6F4EF] border border-[#D8D3C8] flex flex-wrap items-center gap-1.5">
+            <button type="button" id="btn-paste-ai" class="editorial-btn-outline !py-1 !px-2.5 !text-[11px]">
+              從剪貼簿貼上並整理
+            </button>
+            <button type="button" id="btn-format-ai" class="editorial-btn-outline !py-1 !px-2.5 !text-[11px]">
+              轉換 AI 公式 \(\) / \[\] → $ / $$
+            </button>
+            <button type="button" id="btn-copy-prompt" class="editorial-btn-outline !py-1 !px-2.5 !text-[11px]">
+              複製 AI 寫作提示詞
+            </button>
+            <button type="button" id="btn-copy-content" class="editorial-btn-outline !py-1 !px-2.5 !text-[11px]">
+              複製全文
+            </button>
+            <label class="editorial-btn-outline !py-1 !px-2.5 !text-[11px] cursor-pointer ml-auto">
+              插入內文圖片（自動縮圖）
               <input type="file" id="inline_img_input" accept="image/*" class="hidden" />
             </label>
           </div>
-          <textarea id="raw_text" rows="12" class="editorial-input font-mono-index text-sm" placeholder="# 標題&#10;&#10;在此輸入 Markdown 或數學公式：$$E = mc^2$$"></textarea>
+
+          <textarea
+            id="raw_text"
+            rows="14"
+            class="editorial-input font-mono-index text-sm"
+            placeholder="# 標題&#10;&#10;可直接貼上 Markdown、LaTeX 公式（$...$ / $$...$$），或從 ChatGPT / Gemini 複製內容後點擊上方「轉換 AI 公式」。"
+          ></textarea>
+
+          <!-- 即時預覽容器 -->
+          <div id="live-preview" class="hidden editorial-prose p-6 border border-[#D8D3C8] bg-[#FCFBF8] min-h-[320px]"></div>
         </div>
 
         <div id="upload-status" class="text-xs hidden p-3 border"></div>
 
         <div class="flex justify-end gap-3 pt-2">
-          <a href="./index.html" class="editorial-btn-outline no-underline">取消</a>
+          <a id="cancel-link" href="./index.html" class="editorial-btn-outline no-underline">取消</a>
           <button type="submit" id="submit-btn" class="editorial-btn">發佈典藏</button>
         </div>
       </form>
@@ -102,9 +165,10 @@
     import { APP_CONFIG } from './config/app.config.js';
     import { getAllCategories } from './config/categories.config.js';
     import { getCurrentUser } from './modules/auth.module.js';
-    import { createPost, uploadFileToStorage } from './modules/db.module.js';
+    import { createPost, getPostById, updatePost, uploadFileToStorage } from './modules/db.module.js';
     import { classifyContent } from './modules/classifier.module.js';
-    import { CURATED_GALLERY_IMAGES, uploadImage } from './modules/media.module.js';
+    import { CURATED_GALLERY_IMAGES, uploadImageWithInfo } from './modules/media.module.js';
+    import { renderMarkdownWithMath } from './modules/parser.module.js';
 
     await mountNavbar();
 
@@ -113,96 +177,282 @@
       window.location.href = './login.html';
     }
 
-    // 動態載入可擴充類別 A / B / C 選項
+    const params = new URLSearchParams(window.location.search);
+    const editId = params.get('id') || '';
+    const DRAFT_KEY = editId ? `archive_draft_edit_${editId}` : 'archive_draft_new';
+
+    const titleEl = document.getElementById('title');
+    const summaryEl = document.getElementById('summary');
+    const summaryCountEl = document.getElementById('summary-count');
     const catSelect = document.getElementById('category');
+    const subEl = document.getElementById('subcategory');
+    const formatSelect = document.getElementById('format');
+    const langSelect = document.getElementById('original_lang');
+    const creatorEl = document.getElementById('creator_name');
+    const coverUrlEl = document.getElementById('cover_image_url');
+    const coverPreviewEl = document.getElementById('cover-preview');
+    const fileWrap = document.getElementById('file-upload-wrap');
+    const existingFileHint = document.getElementById('existing-file-hint');
+    const rawTextEl = document.getElementById('raw_text');
+    const livePreviewEl = document.getElementById('live-preview');
+    const statusEl = document.getElementById('upload-status');
+    const submitBtn = document.getElementById('submit-btn');
+
+    let existingFileUrl = '';
+    let userManuallyPicked = false;
+
+    const setStatus = (text, isErr = false) => {
+      statusEl.textContent = text;
+      statusEl.className = `text-xs p-3 border ${
+        isErr ? 'border-red-700 text-red-800 bg-red-50' : 'border-emerald-800 text-emerald-900 bg-emerald-50'
+      }`;
+    };
+
+    const syncCoverPreview = () => {
+      const url = coverUrlEl.value.trim();
+      if (url) {
+        coverPreviewEl.src = url;
+        coverPreviewEl.classList.remove('hidden');
+      } else {
+        coverPreviewEl.classList.add('hidden');
+      }
+    };
+
+    const syncSummaryCount = () => {
+      summaryCountEl.textContent = `${summaryEl.value.length} 字`;
+    };
+
+    const syncFileWrap = () => {
+      const needFile = ['pdf', 'docx', 'pptx'].includes(formatSelect.value);
+      fileWrap.classList.toggle('hidden', !needFile);
+    };
+
+    // 1. 載入分類與語系選項
     catSelect.innerHTML = getAllCategories()
       .map((c) => `<option value="${c.id}">${c.label}</option>`)
       .join('');
 
-    // 載入原文語系選項
-    const langSelect = document.getElementById('original_lang');
     langSelect.innerHTML = APP_CONFIG.SUPPORTED_LANGUAGES.map(
       (l) => `<option value="${l.code}" ${l.code === APP_CONFIG.DEFAULT_POST_LANG ? 'selected' : ''}>${l.label}</option>`
     ).join('');
 
-    // 免費藝廊圖庫一鍵套用
+    // 2. 免費藝廊圖庫一鍵套用
     const galleryBar = document.getElementById('curated-gallery-bar');
     galleryBar.innerHTML = CURATED_GALLERY_IMAGES.map(
       (img) => `<button type="button" data-url="${img.url}" class="editorial-btn-outline !py-1 !px-2 !text-[11px]">${img.label}</button>`
     ).join('');
     galleryBar.querySelectorAll('button').forEach((btn) => {
       btn.addEventListener('click', () => {
-        document.getElementById('cover_image_url').value = btn.dataset.url;
+        coverUrlEl.value = btn.dataset.url;
+        syncCoverPreview();
       });
     });
 
-    // 自動分類偵測（使用者手動改過後不再覆蓋）
-    let userManuallyPicked = false;
+    coverUrlEl.addEventListener('input', syncCoverPreview);
+    summaryEl.addEventListener('input', syncSummaryCount);
+    formatSelect.addEventListener('change', syncFileWrap);
     catSelect.addEventListener('change', () => (userManuallyPicked = true));
 
-    const autoDetect = () => {
-      if (userManuallyPicked) return;
-      const res = classifyContent(document.getElementById('title').value, document.getElementById('raw_text').value);
-      if (res.confidence > 0) {
-        catSelect.value = res.category;
-        document.getElementById('subcategory').value = res.subcategory;
-      }
-    };
-    document.getElementById('title').addEventListener('input', autoDetect);
-    document.getElementById('raw_text').addEventListener('input', autoDetect);
+    // 3. 編輯模式：若網址帶有 ?id=xxx，載入原文章資料
+    if (editId) {
+      document.getElementById('page-kicker').textContent = 'EDIT ENTRY';
+      document.getElementById('page-heading').textContent = '編輯典藏文章與檔案';
+      submitBtn.textContent = '儲存修改';
+      document.getElementById('cancel-link').href = `./viewer.html?id=${encodeURIComponent(editId)}`;
 
-    // 格式切換顯示檔案上傳欄
-    const formatSelect = document.getElementById('format');
-    const fileWrap = document.getElementById('file-upload-wrap');
-    formatSelect.addEventListener('change', () => {
-      const needFile = ['pdf', 'docx', 'pptx'].includes(formatSelect.value);
-      fileWrap.classList.toggle('hidden', !needFile);
+      try {
+        const post = await getPostById(editId);
+        if (post.user_id !== user.id) {
+          alert('您不是此篇文章的作者，無法編輯。');
+          window.location.href = `./viewer.html?id=${encodeURIComponent(editId)}`;
+        }
+        titleEl.value = post.title || '';
+        summaryEl.value = post.summary || '';
+        catSelect.value = post.category || 'cat_a';
+        subEl.value = post.subcategory || '未分類';
+        formatSelect.value = post.format || 'markdown';
+        langSelect.value = post.original_lang || APP_CONFIG.DEFAULT_POST_LANG;
+        creatorEl.value = post.creator_name || '';
+        coverUrlEl.value = post.cover_image_url || '';
+        rawTextEl.value = post.raw_text || '';
+        existingFileUrl = post.file_url || '';
+        userManuallyPicked = true;
+
+        syncCoverPreview();
+        syncSummaryCount();
+        syncFileWrap();
+
+        if (existingFileUrl) {
+          existingFileHint.textContent = `目前已上傳附件：${existingFileUrl}（若不更換請留空）`;
+          existingFileHint.classList.remove('hidden');
+        }
+      } catch (err) {
+        setStatus(`無法載入原文章：${err.message}`, true);
+      }
+    }
+
+    // 4. 本機草稿暫存與還原
+    const restoreBtn = document.getElementById('btn-restore-draft');
+    if (localStorage.getItem(DRAFT_KEY)) {
+      restoreBtn.classList.remove('hidden');
+    }
+
+    document.getElementById('btn-save-draft').addEventListener('click', () => {
+      const draft = {
+        title: titleEl.value,
+        summary: summaryEl.value,
+        category: catSelect.value,
+        subcategory: subEl.value,
+        format: formatSelect.value,
+        original_lang: langSelect.value,
+        creator_name: creatorEl.value,
+        cover_image_url: coverUrlEl.value,
+        raw_text: rawTextEl.value
+      };
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+      restoreBtn.classList.remove('hidden');
+      setStatus('已將目前內容暫存於瀏覽器草稿！');
     });
 
-    const statusEl = document.getElementById('upload-status');
-    const setStatus = (text, isErr = false) => {
-      statusEl.textContent = text;
-      statusEl.className = `text-xs p-3 border ${isErr ? 'border-red-700 text-red-800 bg-red-50' : 'border-zinc-400 text-zinc-700 bg-zinc-50'}`;
-    };
+    restoreBtn.addEventListener('click', () => {
+      try {
+        const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}');
+        if (draft.title !== undefined) titleEl.value = draft.title;
+        if (draft.summary !== undefined) summaryEl.value = draft.summary;
+        if (draft.category) catSelect.value = draft.category;
+        if (draft.subcategory !== undefined) subEl.value = draft.subcategory;
+        if (draft.format) formatSelect.value = draft.format;
+        if (draft.original_lang) langSelect.value = draft.original_lang;
+        if (draft.creator_name !== undefined) creatorEl.value = draft.creator_name;
+        if (draft.cover_image_url !== undefined) coverUrlEl.value = draft.cover_image_url;
+        if (draft.raw_text !== undefined) rawTextEl.value = draft.raw_text;
+        syncCoverPreview();
+        syncSummaryCount();
+        syncFileWrap();
+        setStatus('已載入本機暫存草稿。');
+      } catch {
+        setStatus('草稿讀取失敗。', true);
+      }
+    });
 
-    // 上傳封面圖
+    // 5. 自動分類偵測
+    const autoDetect = () => {
+      if (userManuallyPicked) return;
+      const res = classifyContent(titleEl.value, `${summaryEl.value}\n${rawTextEl.value}`);
+      if (res.confidence > 0) {
+        catSelect.value = res.category;
+        subEl.value = res.subcategory;
+      }
+    };
+    titleEl.addEventListener('input', autoDetect);
+    rawTextEl.addEventListener('input', autoDetect);
+
+    // 6. AI / Markdown / LaTeX 內容整理與貼上工具
+    function normalizeAIMarkdown(text) {
+      return text
+        // 將 AI 常見的 \[ ... \] 區塊公式轉為 $$ ... $$
+        .replace(/\\\[([\s\S]*?)\\\]/g, (_m, expr) => `\n$$\n${expr.trim()}\n$$\n`)
+        // 將 AI 常見的 \( ... \) 行內公式轉為 $ ... $
+        .replace(/\\\(([\s\S]*?)\\\)/g, (_m, expr) => `$${expr.trim()}$`)
+        // 清理過多連續空行
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+    }
+
+    document.getElementById('btn-paste-ai').addEventListener('click', async () => {
+      try {
+        const clip = await navigator.clipboard.readText();
+        if (!clip) return setStatus('剪貼簿目前沒有文字內容。', true);
+        const formatted = normalizeAIMarkdown(clip);
+        rawTextEl.value = rawTextEl.value ? `${rawTextEl.value}\n\n${formatted}` : formatted;
+        autoDetect();
+        setStatus('已從剪貼簿貼上並自動轉換 Markdown / LaTeX 格式！');
+      } catch {
+        setStatus('瀏覽器未授權直接讀取剪貼簿，請先在輸入框按 Ctrl+V 貼上，再點「轉換 AI 公式」。', true);
+      }
+    });
+
+    document.getElementById('btn-format-ai').addEventListener('click', () => {
+      if (!rawTextEl.value.trim()) return setStatus('內文目前為空白。', true);
+      rawTextEl.value = normalizeAIMarkdown(rawTextEl.value);
+      setStatus('已完成 AI 公式語法（\\(\\) / \\[\\] → $ / $$）與段落整理！');
+    });
+
+    document.getElementById('btn-copy-prompt').addEventListener('click', async () => {
+      const promptText = `請幫我將以下內容整理為結構清晰的 Markdown 文章，並遵守以下格式：\n1. 使用繁體中文，分段清楚並善用 ## / ### 標題與條列。\n2. 所有行內數學公式請使用 $...$，區塊公式請使用 $$...$$（不要使用 \\( \\) 或 \\[ \\]）。\n3. 開頭先提供一段 80～120 字的精簡「摘要」。\n\n【請在此貼上你的原始筆記或演講逐字稿】`;
+      await navigator.clipboard.writeText(promptText);
+      setStatus('已複製 AI 寫作提示詞！貼給 ChatGPT / Gemini 生成後，即可直接複製貼回本頁。');
+    });
+
+    document.getElementById('btn-copy-content').addEventListener('click', async () => {
+      await navigator.clipboard.writeText(rawTextEl.value);
+      setStatus('已複製目前內文到剪貼簿。');
+    });
+
+    // 7. 編輯 / 即時預覽切換
+    const btnEdit = document.getElementById('btn-tab-edit');
+    const btnPreview = document.getElementById('btn-tab-preview');
+
+    btnEdit.addEventListener('click', () => {
+      rawTextEl.classList.remove('hidden');
+      livePreviewEl.classList.add('hidden');
+      btnEdit.className = 'editorial-btn !py-1 !px-2.5 !text-xs';
+      btnPreview.className = 'editorial-btn-outline !py-1 !px-2.5 !text-xs';
+    });
+
+    btnPreview.addEventListener('click', () => {
+      livePreviewEl.innerHTML = renderMarkdownWithMath(rawTextEl.value || '（尚無內文可預覽）');
+      rawTextEl.classList.add('hidden');
+      livePreviewEl.classList.remove('hidden');
+      btnPreview.className = 'editorial-btn !py-1 !px-2.5 !text-xs';
+      btnEdit.className = 'editorial-btn-outline !py-1 !px-2.5 !text-xs';
+    });
+
+    // 8. 上傳封面圖（自動縮圖）
     document.getElementById('cover_file_input').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
-      setStatus('正在上傳封面圖片...');
+      setStatus('正在檢查尺寸並上傳封面圖片...');
       try {
-        const url = await uploadImage(file);
-        document.getElementById('cover_image_url').value = url;
-        setStatus('封面圖片上傳成功！');
+        const info = await uploadImageWithInfo(file, { maxWidth: 1600, maxHeight: 1600 });
+        coverUrlEl.value = info.url;
+        syncCoverPreview();
+        const resizeNote = info.resized
+          ? `（已自動縮小 ${info.originalKB} KB → ${info.finalKB} KB，尺寸 ${info.dimensions}）`
+          : `（${info.finalKB} KB）`;
+        setStatus(`封面圖片上傳成功！${resizeNote}`);
       } catch (err) {
         setStatus(`圖片上傳失敗：${err.message}`, true);
       }
     });
 
-    // 插入內文圖
+    // 9. 插入內文圖（自動縮圖）
     document.getElementById('inline_img_input').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
-      setStatus('正在上傳內文圖片...');
+      setStatus('正在檢查尺寸並上傳內文圖片...');
       try {
-        const url = await uploadImage(file);
-        const ta = document.getElementById('raw_text');
-        ta.value += `\n\n![圖片說明](${url})\n`;
-        setStatus('已插入圖片語法至內文尾端！');
+        const info = await uploadImageWithInfo(file, { maxWidth: 1400, maxHeight: 1400 });
+        const imgMd = `\n\n![圖片說明](${info.url})\n`;
+        const start = rawTextEl.selectionStart ?? rawTextEl.value.length;
+        rawTextEl.value = rawTextEl.value.slice(0, start) + imgMd + rawTextEl.value.slice(start);
+        const resizeNote = info.resized
+          ? `（已自動縮小 ${info.originalKB} KB → ${info.finalKB} KB）`
+          : `（${info.finalKB} KB）`;
+        setStatus(`已插入圖片語法！${resizeNote}`);
       } catch (err) {
         setStatus(`圖片上傳失敗：${err.message}`, true);
       }
     });
 
-    // 送出表單
+    // 10. 送出表單（自動判斷新增或編輯存檔）
     document.getElementById('upload-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const btn = document.getElementById('submit-btn');
-      btn.disabled = true;
-      setStatus('正在寫入資料庫...');
+      submitBtn.disabled = true;
+      setStatus(editId ? '正在儲存修改...' : '正在寫入資料庫...');
 
       try {
-        let fileUrl = '';
+        let fileUrl = existingFileUrl;
         const docFile = document.getElementById('doc_file_input').files?.[0];
         if (docFile) {
           setStatus('正在上傳附加檔案...');
@@ -210,22 +460,25 @@
           fileUrl = uploaded.publicUrl;
         }
 
-        const created = await createPost({
-          title: document.getElementById('title').value,
+        const payload = {
+          title: titleEl.value,
+          summary: summaryEl.value,
           category: catSelect.value,
-          subcategory: document.getElementById('subcategory').value,
+          subcategory: subEl.value,
           format: formatSelect.value,
           original_lang: langSelect.value,
-          creator_name: document.getElementById('creator_name').value,
-          cover_image_url: document.getElementById('cover_image_url').value,
-          raw_text: document.getElementById('raw_text').value,
+          creator_name: creatorEl.value,
+          cover_image_url: coverUrlEl.value,
+          raw_text: rawTextEl.value,
           file_url: fileUrl
-        });
+        };
 
-        window.location.href = `./viewer.html?id=${encodeURIComponent(created.id)}`;
+        const saved = editId ? await updatePost(editId, payload) : await createPost(payload);
+        localStorage.removeItem(DRAFT_KEY);
+        window.location.href = `./viewer.html?id=${encodeURIComponent(saved.id)}`;
       } catch (err) {
-        setStatus(`發佈失敗：${err.message}`, true);
-        btn.disabled = false;
+        setStatus(`${editId ? '儲存' : '發佈'}失敗：${err.message}`, true);
+        submitBtn.disabled = false;
       }
     });
   </script>
