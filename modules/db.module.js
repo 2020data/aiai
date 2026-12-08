@@ -47,6 +47,7 @@ export async function createPost(payload) {
     subcategory: payload.subcategory?.trim() || '未分類',
     format: payload.format || 'markdown',
     original_lang: payload.original_lang || 'zh-TW',
+    summary: payload.summary?.trim() || '',
     raw_text: payload.raw_text || '',
     file_url: payload.file_url || '',
     cover_image_url: payload.cover_image_url || '',
@@ -57,6 +58,37 @@ export async function createPost(payload) {
   };
 
   const { data, error } = await supabase.from('posts').insert(record).select().single();
+  if (error) throw error;
+  return data;
+}
+
+export async function updatePost(id, payload) {
+  const user = await getCurrentUser();
+  if (!user) throw new Error('請先登入後再編輯文章');
+
+  const updates = {
+    title: payload.title?.trim() || '未命名典藏',
+    category: payload.category || 'cat_a',
+    subcategory: payload.subcategory?.trim() || '未分類',
+    format: payload.format || 'markdown',
+    original_lang: payload.original_lang || 'zh-TW',
+    summary: payload.summary?.trim() || '',
+    raw_text: payload.raw_text || '',
+    cover_image_url: payload.cover_image_url || '',
+    creator_name: payload.creator_name?.trim() || ''
+  };
+
+  if (payload.file_url !== undefined) {
+    updates.file_url = payload.file_url;
+  }
+
+  const { data, error } = await supabase
+    .from('posts')
+    .update(updates)
+    .eq('id', id)
+    .eq('user_id', user.id)
+    .select()
+    .single();
   if (error) throw error;
   return data;
 }
